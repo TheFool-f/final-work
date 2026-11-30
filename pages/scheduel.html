@@ -1,0 +1,400 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>任务计划</title>
+    <link rel="stylesheet" href="../css/scheduel.css">
+</head>
+<body>
+    <div class="container">
+        <div class="sidebar">
+            <div class="logo">Creeper</div>
+            <div class="nav-icons">
+                <div class="nav-item active" data-page="scheduel">
+                    <span class="icon">📊</span>
+                    <span class="label">任务</span>
+                    <span class="tooltip">任务计划</span>
+                </div>
+                <div class="nav-item" data-page="filetransfer">
+                    <span class="icon">📁</span>
+                    <span class="label">文件</span>
+                    <span class="tooltip">文件传输</span>
+                </div>
+                <div class="nav-item" data-page="weblink">
+                    <span class="icon">🔗</span>
+                    <span class="label">链接</span>
+                    <span class="tooltip">快捷链接</span>
+                </div>
+                <div class="nav-item" data-page="remote-control">
+                    <span class="icon">📱</span>
+                    <span class="label">遥控</span>
+                    <span class="tooltip">设备遥控</span>
+                </div>
+            </div>
+        </div>
+
+        <div class="main-content">
+            <div class="header">
+                <div class="header-title" id="pageTitle">任务计划</div>
+                <div class="header-user">
+                    <span>FUTURE</span>
+                    <div class="user-avatar">A</div>
+                </div>
+            </div>
+
+            <div class="content-area">
+                <div class="schedule-container">
+                    <div class="schedule-header" id="dateHeader">
+                        <button class="calendar-btn" onclick="toggleDatePicker()">📅</button>
+                        <span id="currentDate"></span>
+                        <div id="datePicker">
+                            <input type="date" id="dateInput" onchange="setDateFromPicker()">
+                        </div>
+                    </div>
+                    <div class="schedule-toolbar">
+                        <button id="sortBtn" class="btn btn-primary" onclick="sortByPriority()">排序</button>
+                        <button id="addItemBtn" class="btn btn-success" onclick="addNewItem()">添加任务</button>
+                    </div>
+                    <div class="schedule-table-wrapper">
+                        <table class="schedule-table">
+                            <thead>
+                                <tr>
+                                    <th style="width: 45px;"></th>
+                                    <th>任务</th>
+                                    <th style="width: 150px;">进度</th>
+                                    <th style="width: 127px;">优先级</th>
+                                    <th style="width: 120px;">截止日期</th>
+                                    <th>备注</th>
+                                    <th style="width: 60px;">操作</th>
+                                </tr>
+                            </thead>
+                            <tbody></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <button id="themeToggle" class="theme-toggle-btn" onclick="toggleTheme()">
+        <span class="theme-icon sun">☀️</span>
+        <span class="theme-icon moon">🌙</span>
+    </button>
+
+    <script>
+        const navItems = document.querySelectorAll('.nav-item');
+
+        navItems.forEach(item => {
+            item.addEventListener('click', () => {
+                const targetPage = item.getAttribute('data-page');
+                window.location.href = `${targetPage}.html`;
+            });
+        });
+
+        let draggedElement = null;
+        let currentDate = new Date();
+
+        function formatDate(date) {
+            const options = { year: 'numeric', month: 'long', day: 'numeric' };
+            return date.toLocaleDateString('zh-CN', options);
+        }
+
+        function updateDateDisplay() {
+            const dateElement = document.getElementById('currentDate');
+            dateElement.textContent = formatDate(currentDate);
+            const dateInput = document.getElementById('dateInput');
+            dateInput.value = currentDate.toISOString().split('T')[0];
+        }
+
+        function toggleDatePicker() {
+            const datePicker = document.getElementById('datePicker');
+            if (datePicker.style.display === 'block') {
+                datePicker.style.display = 'none';
+            } else {
+                datePicker.style.display = 'block';
+                document.getElementById('dateInput').focus();
+            }
+        }
+
+        function setDateFromPicker() {
+            const dateInput = document.getElementById('dateInput');
+            const selectedDate = new Date(dateInput.value);
+            if (!isNaN(selectedDate.getTime())) {
+                currentDate = selectedDate;
+                updateDateDisplay();
+                toggleDatePicker();
+                loadFromServer(currentDate);
+            }
+        }
+
+        document.addEventListener('click', function (event) {
+            const dateHeader = document.getElementById('dateHeader');
+            const datePicker = document.getElementById('datePicker');
+            if (!dateHeader || !datePicker) return;
+            const isClickInsideHeader = dateHeader.contains(event.target);
+            const isClickOnDatePicker = datePicker.contains(event.target);
+            if (!isClickInsideHeader && !isClickOnDatePicker) {
+                datePicker.style.display = 'none';
+            }
+        });
+
+        function saveData() {
+            const data = extractTableData();
+            const dateStr = currentDate.toISOString().split('T')[0];
+            fetch(`/save-data?date=${dateStr}`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(data),
+            })
+            .then(response => response.json())
+            .then(result => console.log('Data saved:', result))
+            .catch(error => console.error('Error saving:', error));
+        }
+
+        function updateProgress(progressBar, progressValue) {
+            if (isNaN(progressValue)) progressValue = 0;
+            if (progressValue < 0) progressValue = 0;
+            if (progressValue > 100) progressValue = 100;
+            progressBar.style.width = `${progressValue}%`;
+            const progressContainer = progressBar.parentElement;
+            const progressText = progressContainer.querySelector('.progress-text');
+            if (progressText) progressText.textContent = `${progressValue}%`;
+            progressBar.className = 'progress-bar';
+            if (progressValue === 100) {
+                progressBar.classList.add('progress-completed');
+            } else if (progressValue >= 75) {
+                progressBar.classList.add('progress-high');
+            } else if (progressValue >= 50) {
+                progressBar.classList.add('progress-medium');
+            } else if (progressValue >= 25) {
+                progressBar.classList.add('progress-low');
+            } else {
+                progressBar.classList.add('progress-start');
+            }
+            saveData();
+        }
+
+        function adjustProgress(event, container) {
+            event.preventDefault();
+            const progressBar = container.querySelector('.progress-bar');
+            if (!progressBar) return;
+            const currentWidth = parseFloat(progressBar.style.width) || 0;
+            let newProgress = currentWidth;
+            if (event.deltaY < 0) {
+                newProgress += 5;
+            } else {
+                newProgress -= 5;
+            }
+            updateProgress(progressBar, newProgress);
+        }
+
+        function updatePriority(selectElement) {
+            selectElement.classList.remove('priority-urgent', 'priority-important', 'priority-regular');
+            const selectedValue = selectElement.value;
+            selectElement.classList.add(`priority-${selectedValue}`);
+            const row = selectElement.closest('tr');
+            row.className = `priority-row-${selectedValue}`;
+            saveData();
+        }
+
+        function deleteTask(buttonElement) {
+            const row = buttonElement.closest('tr');
+            if (confirm('确定要删除这个任务吗？')) {
+                row.remove();
+                saveData();
+            }
+        }
+
+        function dragStart(event) {
+            draggedElement = event.target;
+            draggedElement.classList.add('dragging');
+            event.dataTransfer.effectAllowed = 'move';
+        }
+
+        function dragEnd(event) {
+            draggedElement.classList.remove('dragging');
+            draggedElement = null;
+            document.querySelectorAll('tr').forEach(row => row.classList.remove('drag-over'));
+            saveData();
+        }
+
+        function dragOver(event) {
+            event.preventDefault();
+            event.dataTransfer.dropEffect = 'move';
+            document.querySelectorAll('tr').forEach(row => row.classList.remove('drag-over'));
+            if (event.target.closest('tr') && event.target.closest('tr') !== draggedElement) {
+                event.target.closest('tr').classList.add('drag-over');
+            }
+        }
+
+        function drop(event) {
+            event.preventDefault();
+            const targetRow = event.target.closest('tr');
+            if (!targetRow || targetRow === draggedElement) return;
+            const tbody = document.querySelector('.schedule-table tbody');
+            const rows = Array.from(tbody.querySelectorAll('tr'));
+            const draggedIndex = rows.indexOf(draggedElement);
+            const targetIndex = rows.indexOf(targetRow);
+            if (draggedIndex < targetIndex) {
+                tbody.insertBefore(draggedElement, targetRow.nextSibling);
+            } else {
+                tbody.insertBefore(draggedElement, targetRow);
+            }
+            targetRow.classList.remove('drag-over');
+        }
+
+        function extractTableData() {
+            const rows = document.querySelectorAll('.schedule-table tbody tr');
+            const data = [];
+            rows.forEach(row => {
+                const task = row.querySelector('.editable').innerText;
+                const progressContainer = row.querySelector('.progress-container');
+                const progressText = progressContainer.querySelector('.progress-text').textContent;
+                const progress = parseInt(progressText) || 0;
+                const prioritySelect = row.querySelector('.priority-select');
+                const priority = prioritySelect.value;
+                const dueDateInput = row.querySelector('.due-date-input');
+                const dueDate = dueDateInput ? dueDateInput.value : '';
+                const notes = row.querySelectorAll('.editable')[1].innerText;
+                data.push({ task, progress, priority, dueDate, notes });
+            });
+            return data;
+        }
+
+        function addNewItem() {
+            const tbody = document.querySelector('.schedule-table tbody');
+            const newRow = document.createElement('tr');
+            newRow.className = 'priority-row-regular';
+            newRow.draggable = true;
+            newRow.ondragstart = dragStart;
+            newRow.ondragend = dragEnd;
+            newRow.ondragover = dragOver;
+            newRow.ondrop = drop;
+            newRow.innerHTML = `
+                <td><div class="drag-handle">☰</div></td>
+                <td contenteditable="true" class="editable">新任务</td>
+                <td>
+                    <div class="progress-container" onwheel="adjustProgress(event, this)">
+                        <div class="progress-bar progress-start" style="width: 0%"></div>
+                        <span class="progress-text">0%</span>
+                    </div>
+                </td>
+                <td>
+                    <select class="priority-select priority-regular" onchange="updatePriority(this)">
+                        <option value="urgent">紧急</option>
+                        <option value="important">重要</option>
+                        <option value="regular" selected>普通</option>
+                    </select>
+                </td>
+                <td>
+                    <input type="text" class="due-date-input" value="" onchange="saveData()">
+                </td>
+                <td contenteditable="true" class="editable">无</td>
+                <td><button class="delete-btn" onclick="deleteTask(this)">删除</button></td>
+            `;
+            tbody.appendChild(newRow);
+            saveData();
+        }
+
+        function populateTable(data) {
+            const tbody = document.querySelector('.schedule-table tbody');
+            tbody.innerHTML = '';
+            data.forEach(item => {
+                const newRow = document.createElement('tr');
+                newRow.className = `priority-row-${item.priority}`;
+                newRow.draggable = true;
+                newRow.ondragstart = dragStart;
+                newRow.ondragend = dragEnd;
+                newRow.ondragover = dragOver;
+                newRow.ondrop = drop;
+                newRow.innerHTML = `
+                    <td><div class="drag-handle">☰</div></td>
+                    <td contenteditable="true" class="editable">${item.task || ''}</td>
+                    <td>
+                        <div class="progress-container" onwheel="adjustProgress(event, this)">
+                            <div class="progress-bar ${getProgressClass(item.progress || 0)}" style="width: ${item.progress || 0}%"></div>
+                            <span class="progress-text">${item.progress || 0}%</span>
+                        </div>
+                    </td>
+                    <td>
+                        <select class="priority-select priority-${item.priority}" onchange="updatePriority(this)">
+                            <option value="urgent" ${item.priority === 'urgent' ? 'selected' : ''}>紧急</option>
+                            <option value="important" ${item.priority === 'important' ? 'selected' : ''}>重要</option>
+                            <option value="regular" ${item.priority === 'regular' ? 'selected' : ''}>普通</option>
+                        </select>
+                    </td>
+                    <td>
+                        <input type="text" class="due-date-input" value="${item.dueDate || ''}" onchange="saveData()">
+                    </td>
+                    <td contenteditable="true" class="editable">${item.notes || ''}</td>
+                    <td><button class="delete-btn" onclick="deleteTask(this)">删除</button></td>
+                `;
+                tbody.appendChild(newRow);
+            });
+        }
+
+        function loadFromServer(date) {
+            const dateStr = date.toISOString().split('T')[0];
+            fetch(`/load-data?date=${dateStr}`)
+                .then(response => response.json())
+                .then(serverData => {
+                    if (Array.isArray(serverData)) {
+                        populateTable(serverData);
+                    }
+                })
+                .catch(error => console.error('Error loading:', error));
+        }
+
+        function sortByPriority() {
+            const priorityOrder = { 'urgent': 1, 'important': 2, 'regular': 3 };
+            const tbody = document.querySelector('.schedule-table tbody');
+            const rows = Array.from(tbody.querySelectorAll('tr'));
+            rows.sort((a, b) => {
+                const aPriority = a.querySelector('.priority-select').value;
+                const bPriority = b.querySelector('.priority-select').value;
+                return priorityOrder[aPriority] - priorityOrder[bPriority];
+            });
+            tbody.innerHTML = '';
+            rows.forEach(row => tbody.appendChild(row));
+            saveData();
+        }
+
+        function getProgressClass(progress) {
+            if (progress === 100) return 'progress-completed';
+            if (progress >= 75) return 'progress-high';
+            if (progress >= 50) return 'progress-medium';
+            if (progress >= 25) return 'progress-low';
+            return 'progress-start';
+        }
+
+        function toggleTheme() {
+            document.body.classList.toggle('dark-theme');
+            localStorage.setItem('darkMode', document.body.classList.contains('dark-theme'));
+            updateThemeIcon();
+        }
+
+        function updateThemeIcon() {
+            const isDark = document.body.classList.contains('dark-theme');
+            const sunIcon = document.querySelector('.theme-icon.sun');
+            const moonIcon = document.querySelector('.theme-icon.moon');
+            if (isDark) {
+                sunIcon.style.display = 'none';
+                moonIcon.style.display = 'inline';
+            } else {
+                sunIcon.style.display = 'inline';
+                moonIcon.style.display = 'none';
+            }
+        }
+
+        document.addEventListener('DOMContentLoaded', function () {
+            if (localStorage.getItem('darkMode') === 'true') {
+                document.body.classList.add('dark-theme');
+            }
+            updateThemeIcon();
+            updateDateDisplay();
+            loadFromServer(currentDate);
+        });
+    </script>
+</body>
+</html>

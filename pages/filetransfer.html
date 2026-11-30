@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>文件传输</title>
+    <link rel="stylesheet" href="../css/filetransfer.css">
+</head>
+<body>
+    <div class="container">
+        <div class="sidebar">
+            <div class="logo">Creeper</div>
+            <div class="nav-icons">
+                <div class="nav-item" data-page="scheduel">
+                    <span class="icon">📊</span>
+                    <span class="label">任务</span>
+                    <span class="tooltip">任务计划</span>
+                </div>
+                <div class="nav-item active" data-page="filetransfer">
+                    <span class="icon">📁</span>
+                    <span class="label">文件</span>
+                    <span class="tooltip">文件传输</span>
+                </div>
+                <div class="nav-item" data-page="weblink">
+                    <span class="icon">🔗</span>
+                    <span class="label">链接</span>
+                    <span class="tooltip">快捷链接</span>
+                </div>
+                <div class="nav-item" data-page="remote-control">
+                    <span class="icon">📱</span>
+                    <span class="label">遥控</span>
+                    <span class="tooltip">设备遥控</span>
+                </div>
+            </div>
+        </div>
+
+        <div class="main-content">
+            <div class="header">
+                <div class="header-title">文件传输</div>
+                <div class="header-user">
+                    <span>FUTURE</span>
+                    <div class="user-avatar">A</div>
+                </div>
+            </div>
+
+            <div class="content-area">
+                <div class="file-transfer-container">
+                    <div class="card">
+                        <div class="card-title">📤 文件上传</div>
+                        <div class="upload-area" id="uploadArea">
+                            <div class="upload-icon">📁</div>
+                            <p class="upload-text">拖拽文件到此处或点击选择文件</p>
+                            <input type="file" id="fileInput" multiple hidden>
+                            <button class="btn btn-primary" onclick="document.getElementById('fileInput').click()">选择文件</button>
+                        </div>
+                        <div id="uploadProgress" class="upload-progress" style="display: none;">
+                            <div class="progress-info">
+                                <span id="uploadFileName">文件名</span>
+                                <span id="uploadPercent">0%</span>
+                            </div>
+                            <div class="progress-bar-container">
+                                <div class="progress-bar-fill" id="uploadProgressBar"></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="card">
+                        <div class="card-title">� 文件浏览</div>
+                        <div class="breadcrumb" id="breadcrumb">
+                            <span class="breadcrumb-item" data-path="">📁 downloadable</span>
+                        </div>
+                        <div id="fileBrowser" class="file-browser">
+                            <p class="loading-text">正在加载文件...</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <button id="themeToggle" class="theme-toggle-btn" onclick="toggleTheme()">
+        <span class="theme-icon sun">☀️</span>
+        <span class="theme-icon moon">🌙</span>
+    </button>
+
+    <script>
+        const navItems = document.querySelectorAll('.nav-item');
+
+        navItems.forEach(item => {
+            item.addEventListener('click', () => {
+                const targetPage = item.getAttribute('data-page');
+                window.location.href = `${targetPage}.html`;
+            });
+        });
+
+        let currentPath = '';
+
+        function loadDirectory(path = '') {
+            fetch(`/list-directory?path=${encodeURIComponent(path)}`)
+                .then(response => response.json())
+                .then(data => {
+                    if (data.status === 'success') {
+                        currentPath = data.current_path;
+                        renderBreadcrumb(data.current_path);
+                        renderFileBrowser(data.items);
+                    } else {
+                        document.getElementById('fileBrowser').innerHTML = '<p class="loading-text">加载失败</p>';
+                    }
+                })
+                .catch(error => {
+                    console.error('Error loading directory:', error);
+                    document.getElementById('fileBrowser').innerHTML = '<p class="loading-text">加载失败</p>';
+                });
+        }
+
+        function formatFileSize(bytes) {
+            if (bytes === 0) return '0 Bytes';
+            const k = 1024;
+            const sizes = ['Bytes', 'KB', 'MB', 'GB'];
+            const i = Math.floor(Math.log(bytes) / Math.log(k));
+            return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+        }
+
+        function renderBreadcrumb(currentPath) {
+            const breadcrumb = document.getElementById('breadcrumb');
+            const parts = currentPath ? currentPath.split('/') : [];
+            
+            let html = '<span class="breadcrumb-item" data-path="">📁 downloadable</span>';
+            let accumulatedPath = '';
+            
+            parts.forEach((part, index) => {
+                accumulatedPath = index === 0 ? part : `${accumulatedPath}/${part}`;
+                html += ` / <span class="breadcrumb-item" data-path="${accumulatedPath}">📂 ${part}</span>`;
+            });
+            
+            breadcrumb.innerHTML = html;
+            
+            breadcrumb.querySelectorAll('.breadcrumb-item').forEach(item => {
+                item.addEventListener('click', () => {
+                    loadDirectory(item.getAttribute('data-path'));
+                });
+            });
+        }
+
+        function renderFileBrowser(items) {
+            const fileBrowser = document.getElementById('fileBrowser');
+            
+            if (!items || items.length === 0) {
+                fileBrowser.innerHTML = '<p class="loading-text">此目录为空</p>';
+                return;
+            }
+            
+            const directories = items.filter(item => item.type === 'directory');
+            const files = items.filter(item => item.type === 'file');
+            
+            fileBrowser.innerHTML = [...directories, ...files].map(item => `
+                <div class="file-item ${item.type}" data-name="${item.name}" data-type="${item.type}">
+                    <div class="file-item-info">
+                        <span class="file-item-icon">${item.type === 'directory' ? '📁' : '📄'}</span>
+                        <div class="file-item-details">
+                            <h4>${item.name}</h4>
+                            <p>${item.type === 'directory' ? '文件夹' : formatFileSize(item.size)} | ${item.modified}</p>
+                        </div>
+                    </div>
+                    ${item.type === 'directory' ? '<span class="file-item-arrow">→</span>' : '<button class="download-btn" onclick="downloadFileWithPath(\'' + encodeURIComponent(item.name) + '\')">下载</button>'}
+                </div>
+            `).join('');
+            
+            fileBrowser.querySelectorAll('.file-item').forEach(item => {
+                item.addEventListener('click', () => {
+                    const name = item.getAttribute('data-name');
+                    const type = item.getAttribute('data-type');
+                    
+                    if (type === 'directory') {
+                        const newPath = currentPath ? `${currentPath}/${name}` : name;
+                        loadDirectory(newPath);
+                    }
+                });
+            });
+        }
+
+        function downloadFileWithPath(fileName) {
+            const filePath = currentPath ? `${currentPath}/${fileName}` : fileName;
+            window.open(`/download-file?path=${encodeURIComponent(filePath)}`, '_blank');
+        }
+
+        const uploadArea = document.getElementById('uploadArea');
+        const fileInput = document.getElementById('fileInput');
+
+        uploadArea.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            uploadArea.classList.add('drag-over');
+        });
+
+        uploadArea.addEventListener('dragleave', () => {
+            uploadArea.classList.remove('drag-over');
+        });
+
+        uploadArea.addEventListener('drop', (e) => {
+            e.preventDefault();
+            uploadArea.classList.remove('drag-over');
+            const files = e.dataTransfer.files;
+            handleFiles(files);
+        });
+
+        fileInput.addEventListener('change', (e) => {
+            handleFiles(e.target.files);
+        });
+
+        function handleFiles(files) {
+            Array.from(files).forEach(file => uploadFile(file));
+        }
+
+        function uploadFile(file) {
+            const uploadProgress = document.getElementById('uploadProgress');
+            const uploadFileName = document.getElementById('uploadFileName');
+            const uploadPercent = document.getElementById('uploadPercent');
+            const uploadProgressBar = document.getElementById('uploadProgressBar');
+
+            if (!uploadProgress || !uploadFileName || !uploadPercent || !uploadProgressBar) {
+                console.error('Upload elements not found');
+                return;
+            }
+
+            uploadProgress.style.display = 'block';
+            uploadFileName.textContent = file.name;
+            uploadPercent.textContent = '0%';
+            uploadProgressBar.style.width = '0%';
+
+            const formData = new FormData();
+            formData.append('file', file);
+
+            const xhr = new XMLHttpRequest();
+            xhr.open('POST', '/upload');
+
+            xhr.upload.addEventListener('progress', (e) => {
+                if (e.lengthComputable) {
+                    const percentComplete = Math.round((e.loaded / e.total) * 100);
+                    uploadPercent.textContent = percentComplete + '%';
+                    uploadProgressBar.style.width = percentComplete + '%';
+                }
+            });
+
+            xhr.addEventListener('load', () => {
+                if (xhr.status === 200) {
+                    uploadPercent.textContent = '100%';
+                    uploadProgressBar.style.width = '100%';
+                    setTimeout(() => {
+                        uploadProgress.style.display = 'none';
+                        loadAvailableFiles();
+                    }, 1000);
+                }
+            });
+
+            xhr.addEventListener('error', () => {
+                alert('上传失败，请重试');
+                uploadProgress.style.display = 'none';
+            });
+
+            xhr.send(formData);
+        }
+
+        function toggleTheme() {
+            document.body.classList.toggle('dark-theme');
+            localStorage.setItem('darkMode', document.body.classList.contains('dark-theme'));
+            updateThemeIcon();
+        }
+
+        function updateThemeIcon() {
+            const isDark = document.body.classList.contains('dark-theme');
+            const sunIcon = document.querySelector('.theme-icon.sun');
+            const moonIcon = document.querySelector('.theme-icon.moon');
+            if (isDark) {
+                sunIcon.style.display = 'none';
+                moonIcon.style.display = 'inline';
+            } else {
+                sunIcon.style.display = 'inline';
+                moonIcon.style.display = 'none';
+            }
+        }
+
+        document.addEventListener('DOMContentLoaded', function () {
+            if (localStorage.getItem('darkMode') === 'true') {
+                document.body.classList.add('dark-theme');
+            }
+            updateThemeIcon();
+            loadDirectory();
+        });
+    </script>
+</body>
+</html>

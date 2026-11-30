@@ -1,0 +1,10 @@
+/__pycache__/
+/downloadable/*
+/database/*
+/smb_share/*
+esp.mix
+路由配置记录.md
+论文目录.md
+项目文档.md
+settings.py
+try.py
